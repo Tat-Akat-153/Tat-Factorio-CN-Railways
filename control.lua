@@ -6,8 +6,10 @@
 -- of the rail at that joint and the distance the vehicle has travelled.
 
 local sprites = require("prototypes.bogie_sprites")
+local gears = require("prototypes.gear_sprites")
 
 local HEIGHT_SHIFT = 0.72   -- screen tiles per tile of rail height
+local GEAR_RADIUS = 27 / 64 -- steam driver radius in tiles
 local SCAN_TICKS = 60
 local ROLLING_STOCK = {"locomotive", "cargo-wagon", "fluid-wagon"}
 
@@ -38,7 +40,8 @@ end
 local function entry_of(car, v)
   local entry = storage.wheels[car.unit_number]
   if not entry then
-    entry = {key = v.bogie, ids = {}, turn = 0, x = car.position.x, y = car.position.y}
+    entry = {key = v.bogie, ids = {}, turn = 0, gear_turn = 0,
+             x = car.position.x, y = car.position.y}
     storage.wheels[car.unit_number] = entry
   end
   -- roll the wheels by the distance this vehicle moved since the last tick
@@ -50,9 +53,49 @@ local function entry_of(car, v)
     local forward = (mx * math.sin(a) - my * math.cos(a)) > 0
     entry.turn = entry.turn + (forward and -1 or 1) * dist
                    / (2 * math.pi * wheel_radius(v.bogie))
+    entry.gear_turn = entry.gear_turn + (forward and -1 or 1) * dist
+                        / (2 * math.pi * GEAR_RADIUS)
   end
   entry.x, entry.y = car.position.x, car.position.y
   return entry, d, a
+end
+
+-- Steam running gear: wheels, crank pins and rods of one locomotive, drawn
+-- from the body frame with the crank phase.
+local function update_gear(car, entry, d, layer)
+  local g = gears[car.name]
+  if not g then return end
+  local phase = math.floor(entry.gear_turn * 4 * g.phases) % g.phases
+  local name, frame
+  if math.abs(d.slope) < 1e-4 then
+    local dir = math.floor(d.orientation * g.dirs + 0.5) % g.dirs
+    name = "cn_gear_" .. car.name .. "_" .. (math.floor(dir / g.rows) + 1)
+    frame = (dir % g.rows) * g.phases + phase
+  else
+    local head = math.floor(d.orientation * 4 + 0.5) % 4
+    local k = math.floor(19.5 - math.deg(d.slope) / 1.25 + 0.5)
+    local row = head * 40 + math.max(0, math.min(39, k))
+    name = "cn_gearsl_" .. car.name .. "_" .. (math.floor(row / g.slopeRows) + 1)
+    frame = (row % g.slopeRows) * g.phases + phase
+  end
+  local pos = {x = d.position.x, y = d.position.y - d.height * HEIGHT_SHIFT}
+  local obj = entry.gear and rendering.get_object_by_id(entry.gear)
+  if not obj or not obj.valid then
+    obj = rendering.draw_animation{
+      animation = name,
+      target = pos,
+      surface = car.surface,
+      render_layer = layer,
+      animation_speed = 0,
+      animation_frame = frame,
+    }
+    entry.gear = obj.id
+  else
+    obj.animation = name
+    obj.render_layer = layer
+    obj.target = pos
+    obj.animation_frame = frame
+  end
 end
 
 local function update_car(car, entry, d, joints, headings)
@@ -80,6 +123,7 @@ local function update_car(car, entry, d, joints, headings)
       obj.animation_frame = frame
     end
   end
+  update_gear(car, entry, d, layer)
 end
 
 local function joints_of(d, a, v)
@@ -153,6 +197,8 @@ local function forget(unit)
       local obj = entry.ids[i] and rendering.get_object_by_id(entry.ids[i])
       if obj then obj.destroy() end
     end
+    local gear = entry.gear and rendering.get_object_by_id(entry.gear)
+    if gear then gear.destroy() end
     storage.wheels[unit] = nil
   end
   storage.loose[unit] = nil

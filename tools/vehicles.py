@@ -22,6 +22,8 @@ HUB = (96, 96, 100)
 RAIL = (186, 186, 182)
 STEEL = (128, 130, 134)
 SPOKE_COL = (126, 128, 134)     # bogie wheel spokes, light enough to read as turning
+GEAR_ID = 3                     # face tag for the steam running gear overlay
+CRANK_R = 11.0                  # crank radius of the steam drivers, in model pixels
 ZB = 50                         # body bottom (above the bogies)
 BOGIE_X = 128                   # bogie centre, 2 tiles out (joint_distance 4)
 
@@ -84,10 +86,11 @@ def frame_angle(i, double):
 # shared parts
 # --------------------------------------------------------------------------
 def wheelset(m, l, r, tyre=TYRE, hub=HUB, rim=None, spokes=0, spoke_col=None, centre=None,
-             spin=0.0):
+             spin=0.0, fid=0):
     """Axle with two wheels; `spin` (radians) turns the spokes about the axle."""
     rim = rim or tuple(min(255, int(c * 1.7)) for c in tyre)
     centre = centre or tyre
+    start = len(m.faces)
     for s in (-1, 1):
         m.disc(l, s * GAUGE, r, r, tyre, axis="w", n=20, out=(0, s, 0))
         m.disc(l, s * (GAUGE + 0.4), r, r * 0.84, rim, axis="w", n=18, out=(0, s, 0))
@@ -106,6 +109,8 @@ def wheelset(m, l, r, tyre=TYRE, hub=HUB, rim=None, spokes=0, spoke_col=None, ce
                        sc, (0, s, 0))
         m.disc(l, s * (GAUGE + 1.4), r, r * 0.30, hub, axis="w", n=12, out=(0, s, 0))
     m.box(l - 2.5, l + 2.5, -GAUGE, GAUGE, r - 2.5, r + 2.5, (46, 46, 50), skip=("t", "f", "b"))
+    for f in m.faces[start:]:
+        f["id"] = fid
 
 
 def _bogie_geometry(m, lc, axles, gap, r, col, ztop, wheels=True, frame=True, spin=0.0):
@@ -644,7 +649,7 @@ def _rivet_tex(w, h, base):
 
 
 def steam(name, L=440, drivers=5, driver_r=27, driver_gap=46, boiler_r=43,
-          number="QJ 2817", cab_len=64):
+          number="QJ 2817", cab_len=64, gear=True, crank=0.0):
     """Chinese 2-10-2 (QJ) / 2-8-2 (JS) steam locomotive.
 
     Original (taller) proportions are kept; the extra work is detail: domes,
@@ -769,20 +774,30 @@ def steam(name, L=440, drivers=5, driver_r=27, driver_gap=46, boiler_r=43,
         m.box(cy0 + 4, cy1 - 4, min(s * 50, s * 72), max(s * 50, s * 72), zb + 16,
               zb + 30, (38, 38, 42), top=(56, 56, 60))        # valve chest
         w = s * (GAUGE + 9)
-        xh = cy0 - 34                                          # crosshead position
-        m.ribbon((cy0 - 2, w, zb + 4), (xh, w, zb + 4), 2.6, (78, 80, 84))   # piston rod
-        m.box(xh - 7, xh + 7, min(w - 3, w + 3), max(w - 3, w + 3), zb - 4, zb + 12,
-              (72, 74, 78))                                    # crosshead
+        xh0 = cy0 - 34                                         # crosshead, crank centred
         for z in (zb + 12, zb - 4):                            # slide bars
-            m.ribbon((xh - 26, w, z), (cy0 - 2, w, z), 2.2, (60, 62, 66))
-        mid = wheels[min(len(wheels) - 1, 2)]
-        m.ribbon((xh, w + s * 2, zb + 4), (mid, w + s * 2, driver_r), 3.8,
-                 (92, 94, 98))                                 # main rod
-        m.ribbon((wheels[0] - 5, w, driver_r), (wheels[-1] + 5, w, driver_r), 3.4,
-                 (78, 80, 84))                                 # coupling rod
-        for l in wheels:                                       # crank pins
-            m.disc(l, w + s * 2, driver_r, 4.5, (120, 122, 126), axis="w", n=10,
-                   out=(0, s, 0))
+            m.ribbon((xh0 - 26, w, z), (cy0 - 2, w, z), 2.2, (60, 62, 66))
+        if gear:
+            # the two sides are quartered, the crank pin leads the crosshead
+            a = crank if s > 0 else crank + math.pi / 2
+            px, pz = CRANK_R * math.cos(a), CRANK_R * math.sin(a)
+            xh = xh0 + px
+            start = len(m.faces)
+            m.ribbon((cy0 - 2, w, zb + 4), (xh, w, zb + 4), 2.6, (78, 80, 84))  # piston rod
+            m.box(xh - 7, xh + 7, min(w - 3, w + 3), max(w - 3, w + 3), zb - 4, zb + 12,
+                  (72, 74, 78))                                # crosshead
+            mid = wheels[min(len(wheels) - 1, 2)]
+            m.ribbon((xh, w + s * 2, zb + 4), (mid + px, w + s * 2, driver_r + pz), 3.8,
+                     (92, 94, 98))                             # main rod
+            m.ribbon((wheels[0] - 5 + px, w, driver_r + pz),
+                     (wheels[-1] + 5 + px, w, driver_r + pz), 3.4,
+                     (78, 80, 84))                             # coupling rod
+            for l in wheels:                                   # crank pins
+                m.disc(l + px, w + s * 2, driver_r + pz, 4.5, (120, 122, 126), axis="w",
+                       n=10, out=(0, s, 0))
+            for f in m.faces[start:]:
+                f["id"] = GEAR_ID
+        xh = xh0
         el = wheels[-1] + 30
         m.ribbon((xh, w, zb - 4), (el, w, driver_r + 14), 2.2, (70, 72, 76))  # eccentric
         m.box(el - 3, el + 3, min(w - 2, w + 2), max(w - 2, w + 2), driver_r + 6,
@@ -795,8 +810,10 @@ def steam(name, L=440, drivers=5, driver_r=27, driver_gap=46, boiler_r=43,
 
     # ---- wheels --------------------------------------------------------
     for l in wheels:
-        wheelset(m, l, driver_r, tyre=STEEL, rim=(170, 172, 176), centre=RED,
-                 hub=(120, 34, 28), spokes=8, spoke_col=(178, 56, 44))
+        if gear:
+            wheelset(m, l, driver_r, tyre=STEEL, rim=(170, 172, 176), centre=RED,
+                     hub=(120, 34, 28), spokes=8, spoke_col=(178, 56, 44), spin=crank,
+                     fid=GEAR_ID)
     truck(m, 144)
     truck(m, -144)
 
@@ -987,7 +1004,18 @@ def tank_car(name="cn_g70", L=436, body=(34, 36, 40), band_col=(228, 228, 222)):
 # registry
 # --------------------------------------------------------------------------
 def _b(fn, **kw):
-    return lambda: fn(name="", **kw)
+    b = lambda: fn(name="", **kw)
+    b.fn, b.kw = fn, kw
+    return b
+
+
+def body_model(name):
+    """Model for the body sheets; the steam running gear goes to the overlay."""
+    for n, _kind, _double, builder in VEHICLES:
+        if n == name:
+            if builder.fn is steam:
+                return builder.fn(name="", gear=False, **builder.kw)
+            return builder()
 
 
 VEHICLES = [
@@ -1029,9 +1057,9 @@ VEHICLES = [
 ]
 
 
-def sheet_info(builder, double):
+def sheet_info(builder, double, model=None):
     rows = 16 if double else 8
-    m = builder()
+    m = model or builder()
     fw, fh, ox, oy = fit_frame(m, 8 * rows, rows, span_of(double))
     return m, fw, fh, rows, (-ox / 64.0, -oy / 64.0)
 
@@ -1041,10 +1069,7 @@ _MODEL_CACHE = {}
 
 def _model_for(name):
     if name not in _MODEL_CACHE:
-        for n, _kind, _double, builder in VEHICLES:
-            if n == name:
-                _MODEL_CACHE[name] = builder()
-                break
+        _MODEL_CACHE[name] = body_model(name)
     return _MODEL_CACHE[name]
 
 
@@ -1297,6 +1322,102 @@ def write_bogie_lua():
     print("wrote", path)
 
 
+GEAR_DIRS = 128            # headings, same as the body sheet
+GEAR_PHASES = 8            # crank phases per heading, covering a quarter turn
+
+
+def gear_model(name, crank):
+    for n, _kind, _double, builder in VEHICLES:
+        if n == name:
+            return builder.fn(name="", gear=True, crank=crank, **builder.kw)
+
+
+def _crop(sheets, fw, fh, ox, oy):
+    """Cut every frame of a sheet stack down to the union of their content."""
+    box = None
+    for s in sheets:
+        b = s.getbbox()
+        if b:
+            box = b if box is None else (min(box[0], b[0]), min(box[1], b[1]),
+                                         max(box[2], b[2]), max(box[3], b[3]))
+    if box is None:
+        return sheets, fw, fh, (-ox / 64.0, -oy / 64.0)
+    x0, y0 = (box[0] // fw) * fw, (box[1] // fh) * fh
+    x1 = min(-(-box[2] // fw) * fw, sheets[0].width)
+    y1 = min(-(-box[3] // fh) * fh, sheets[0].height)
+    out = [s.crop((x0, y0, x1, y1)) for s in sheets]
+    w, h = x1 - x0, y1 - y0
+    nox = (fw / 2.0 + ox - x0) - w / 2.0
+    noy = (fh / 2.0 + oy - y0) - h / 2.0
+    return out, w, h, (-nox / 64.0, -noy / 64.0)
+
+
+def _gear_job(args):
+    name, i, fw, fh, ox, oy, mode = args
+    crank = (i % GEAR_PHASES) * (math.pi / 2) / GEAR_PHASES
+    m = gear_model(name, crank)
+    if mode == "flat":
+        phi = 2 * math.pi * (i // GEAR_PHASES) / GEAR_DIRS
+        img = render(m, phi, fw, fh, ox=ox, oy=oy, only_id=GEAR_ID)
+    else:
+        phi, pitch = sloped_frames(True)[i // GEAR_PHASES]
+        img = render(m, phi, fw, fh, ox=ox, oy=oy, pitch=pitch, only_id=GEAR_ID)
+    # half resolution: the overlay is drawn at scale 1, which looks the same at
+    # default zoom and keeps 4600 frames from eating a gigabyte of video memory
+    img = img.resize((fw // 2, fh // 2), Image.LANCZOS)
+    return i, img.tobytes()
+
+
+def _gear_frame(name, frames):
+    """Frame size and ground origin that hold the running gear at every crank phase."""
+    mn, mx = [1e9, 1e9], [-1e9, -1e9]
+    for k in range(GEAR_PHASES):
+        m = gear_model(name, k * (math.pi / 2) / GEAR_PHASES)
+        g = Model()
+        g.faces = [f for f in m.faces if f.get("id") == GEAR_ID]
+        a, b = frame_bounds(g, 0, False, 2 * math.pi, frames)
+        mn = [min(mn[0], a[0]), min(mn[1], a[1])]
+        mx = [max(mx[0], b[0]), max(mx[1], b[1])]
+    fw = int(math.ceil((mx[0] - mn[0] + 2) / 8.0) * 8)
+    fh = int(math.ceil((mx[1] - mn[1] + 2) / 8.0) * 8)
+    return fw, fh, -(mn[0] + mx[0]) / 2.0, -(mn[1] + mx[1]) / 2.0
+
+
+def build_gear_sheets(name, procs):
+    """Running gear overlay: one row per heading, one frame per crank phase."""
+    import multiprocessing as mp
+    flat = [(2 * math.pi * d / GEAR_DIRS, 0.0) for d in range(GEAR_DIRS)]
+    fw, fh, ox, oy = _gear_frame(name, flat)
+    sfw, sfh, sox, soy = _gear_frame(name, sloped_frames(True))
+    # an animation caps at 255 frames, so a file holds at most 255 / phases rows
+    rpf = min(MAX_SHEET // (fh // 2), 255 // GEAR_PHASES, GEAR_DIRS)
+    files = -(-GEAR_DIRS // rpf)
+    srpf = min(MAX_SHEET // (sfh // 2), 255 // GEAR_PHASES, 4 * BOGIE_SLOPE_ROWS)
+    sfiles = -(-(4 * BOGIE_SLOPE_ROWS) // srpf)
+    flats = [Image.new("RGBA", (fw // 2 * GEAR_PHASES, fh // 2 * rpf)) for _ in range(files)]
+    slopeds = [Image.new("RGBA", (sfw // 2 * GEAR_PHASES, sfh // 2 * srpf))
+               for _ in range(sfiles)]
+    with mp.Pool(procs) as pool:
+        jobs = [(name, i, fw, fh, ox, oy, "flat") for i in range(GEAR_DIRS * GEAR_PHASES)]
+        per = GEAR_PHASES * rpf
+        for i, a in pool.imap_unordered(_gear_job, jobs, chunksize=4):
+            f, k = divmod(i, per)
+            flats[f].paste(Image.frombytes("RGBA", (fw // 2, fh // 2), a),
+                           ((k % GEAR_PHASES) * fw // 2, (k // GEAR_PHASES) * fh // 2))
+        jobs = [(name, i, sfw, sfh, sox, soy, "sloped")
+                for i in range(4 * BOGIE_SLOPE_ROWS * GEAR_PHASES)]
+        per = GEAR_PHASES * srpf
+        for i, a in pool.imap_unordered(_gear_job, jobs, chunksize=4):
+            f, k = divmod(i, per)
+            slopeds[f].paste(Image.frombytes("RGBA", (sfw // 2, sfh // 2), a),
+                             ((k % GEAR_PHASES) * sfw // 2, (k // GEAR_PHASES) * sfh // 2))
+    info = {"dirs": GEAR_DIRS, "phases": GEAR_PHASES, "files": files, "rows": rpf,
+            "frame": (fw // 2, fh // 2), "shift": (-ox / 64.0, -oy / 64.0),
+            "slopeFiles": sfiles, "slopeRows": srpf, "slopeFrame": (sfw // 2, sfh // 2),
+            "slopeShift": (-sox / 64.0, -soy / 64.0)}
+    return flats, slopeds, info
+
+
 def _save_stack(images, base):
     for i, img in enumerate(images):
         suffix = "" if len(images) == 1 else "_%d" % (i + 1)
@@ -1320,12 +1441,41 @@ def save_bogies(key, procs):
 
 
 
+def save_gear(name, procs):
+    """Render and write the running gear overlay of one steam locomotive."""
+    flats, slopeds, info = build_gear_sheets(name, procs)
+    _save_stack(flats, "cn_gear_%s" % name)
+    _save_stack(slopeds, "cn_gearsl_%s" % name)
+    print("gear %-10s frame %dx%d x%d | slope %dx%d x%d" %
+          (name, info["frame"][0], info["frame"][1], info["files"],
+           info["slopeFrame"][0], info["slopeFrame"][1], info["slopeFiles"]), flush=True)
+    return info
+
+
+def write_gear_lua(gears):
+    """Write prototypes/gear_sprites.lua: running gear overlays of the steam locos."""
+    lines = ["-- generated by tools/vehicles.py, do not edit", "return {"]
+    for name, g in gears.items():
+        lines.append('  ["%s"] = {dirs = %d, phases = %d, files = %d, rows = %d, '
+                     'frame = {%d, %d}, shift = {%.4f, %.4f}, slopeFiles = %d, '
+                     'slopeRows = %d, slopeFrame = {%d, %d}, slopeShift = {%.4f, %.4f}},'
+                     % (name, g["dirs"], g["phases"], g["files"], g["rows"],
+                        g["frame"][0], g["frame"][1], g["shift"][0], g["shift"][1],
+                        g["slopeFiles"], g["slopeRows"], g["slopeFrame"][0],
+                        g["slopeFrame"][1], g["slopeShift"][0], g["slopeShift"][1]))
+    lines.append("}")
+    path = os.path.join(ROOT, "prototypes", "gear_sprites.lua")
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write("\n".join(lines) + "\n")
+    print("wrote", path)
+
+
 def write_sprites_lua():
     """Write prototypes/sprites.lua with the sheet sizes for entitySetup."""
     lines = ["-- generated by tools/vehicles.py, do not edit", "return {"]
     by_type = {}
     for name, kind, double, builder in VEHICLES:
-        m, fw, fh, rows, shift = sheet_info(builder, double)
+        m, fw, fh, rows, shift = sheet_info(builder, double, body_model(name))
         sfw, sfh, srows, sshift, sfiles = sloped_info(m, double)
         by_type.setdefault(kind, []).append(
             '    %s = {filename = "%s_sheet", double = %s, doublesided = %s, '
@@ -1413,8 +1563,13 @@ def main(argv):
               flush=True)
     for key in bogie_keys:
         save_bogies(key, procs)
+    gears = {}
+    for name, _kind, double, builder in VEHICLES:
+        if builder.fn is steam:
+            gears[name] = save_gear(name, procs)
     write_sprites_lua()
     write_bogie_lua()
+    write_gear_lua(gears)
 
 
 if __name__ == "__main__":

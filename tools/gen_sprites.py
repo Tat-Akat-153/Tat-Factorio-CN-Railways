@@ -47,13 +47,13 @@ class Model:
         self.faces = []          # dicts: v, col, tex, uv, out, tone, shadow
 
     # -- primitives -------------------------------------------------------
-    def poly(self, pts, col, out, tex=None, uv=None, tone=1.0, shadow=True):
+    def poly(self, pts, col, out, tex=None, uv=None, tone=1.0, shadow=True, fid=0):
         if uv is None:
             uv = [(0, 1), (1, 1), (1, 0), (0, 0)] if len(pts) == 4 else [(0.5, 0.5)] * len(pts)
         self.faces.append({
             "v": [tuple(float(c) for c in p) for p in pts],
             "col": col, "tex": tex, "uv": uv, "out": out,
-            "tone": tone, "shadow": shadow,
+            "tone": tone, "shadow": shadow, "id": fid,
         })
 
     def quad(self, a, b, c, d, col, out, **kw):
@@ -233,8 +233,12 @@ def _depth(p):
     return y * ZF - z * K
 
 
-def _tri(buf, dep, P, D, rgb, uv=None, tex=None):
-    """Rasterise one triangle into buf (H,W,4 uint8) / dep (H,W) with z-test."""
+def _tri(buf, dep, P, D, rgb, uv=None, tex=None, block=False):
+    """Rasterise one triangle into buf (H,W,4 uint8) / dep (H,W) with z-test.
+
+    A blocking triangle only takes part in the depth test: it hides whatever was
+    drawn behind it without painting anything itself.
+    """
     H, W = dep.shape
     pxs = [p[0] for p in P]
     pys = [p[1] for p in P]
@@ -264,6 +268,10 @@ def _tri(buf, dep, P, D, rgb, uv=None, tex=None):
     if not sel.any():
         return
     sb = buf[y0:y1 + 1, x0:x1 + 1]
+    if block:
+        sb[sel] = 0
+        sub[sel] = z[sel]
+        return
     if tex is not None:
         u = l0 * uv[0][0] + l1 * uv[1][0] + l2 * uv[2][0]
         v = l0 * uv[0][1] + l1 * uv[1][1] + l2 * uv[2][1]
@@ -282,7 +290,7 @@ def _tri(buf, dep, P, D, rgb, uv=None, tex=None):
     sub[sel] = z[sel]
 
 
-def _quad(buf, dep, P, D, rgb, uv=None, tex=None):
+def _quad(buf, dep, P, D, rgb, uv=None, tex=None, block=False):
     """Rasterise a parallelogram P0,P1,P2,P3 (P2 = P1 + P3 - P0) in one pass."""
     H, W = dep.shape
     ax, ay = P[1][0] - P[0][0], P[1][1] - P[0][1]
@@ -311,6 +319,10 @@ def _quad(buf, dep, P, D, rgb, uv=None, tex=None):
     if not sel.any():
         return
     sb = buf[y0:y1 + 1, x0:x1 + 1]
+    if block:
+        sb[sel] = 0
+        sub[sel] = z[sel]
+        return
     if tex is not None:
         (u0, v0), (u1, v1), (u3, v3) = uv[0], uv[1], uv[3]
         tu = u0 + u * (u1 - u0) + v * (u3 - u0)
@@ -397,12 +409,15 @@ def metal_tex(col, seed=0, w=64, h=48):
     return a
 
 
-def render(model, phi, fw, fh, shadow=False, ox=OX, oy=OY, pitch=0.0, post=True):
+def render(model, phi, fw, fh, shadow=False, ox=OX, oy=OY, pitch=0.0, only_id=None,
+           post=True):
     """Render one frame; returns an RGBA PIL image (fw x fh).
 
     `pitch` (radians) tilts the vehicle about its lateral axis, nose up for
-    positive values, which is what the sloped sprite sets need.  `post` turns
-    the sharpening / rim darkening off.
+    positive values, which is what the sloped sprite sets need.  With `only_id`
+    only faces tagged with that id are painted; every other face still hides
+    them, so the result is the part as it shows in the full vehicle.  `post`
+    turns the sharpening / rim darkening off, which overlay layers need.
     """
     scale = 1 if shadow else SS
     W, H = fw * scale, fh * scale
@@ -434,6 +449,7 @@ def render(model, phi, fw, fh, shadow=False, ox=OX, oy=OY, pitch=0.0, post=True)
             ny = out[0] * cphi - out[1] * sphi
             if -ny * ZF + out[2] * K <= 1e-6:
                 continue
+        blocker = only_id is not None and f.get("id", 0) != only_id
 
         if len(wp) == 2:                     # camera facing ribbon
             (x0, y0) = _screen(wp[0], fw, fh, SS, ox, oy)
@@ -447,13 +463,21 @@ def render(model, phi, fw, fh, shadow=False, ox=OX, oy=OY, pitch=0.0, post=True)
             P = [(x0 + px, y0 + py), (x0 - px, y0 - py), (x1 - px, y1 - py), (x1 + px, y1 + py)]
             D = [d0, d0, d1, d1]
             rgb = [int(min(255, c * f["tone"])) for c in col]
-            _tri(buf, dep, [P[0], P[1], P[2]], [D[0], D[1], D[2]], rgb)
-            _tri(buf, dep, [P[0], P[2], P[3]], [D[0], D[2], D[3]], rgb)
+            _tri(buf, dep, [P[0], P[1], P[2]], [D[0], D[1], D[2]], rgb, block=blocker)
+            _tri(buf, dep, [P[0], P[2], P[3]], [D[0], D[2], D[3]], rgb, block=blocker)
             continue
 
         sp = [_screen(p, fw, fh, SS, ox, oy) for p in wp]
         D = [_depth(p) for p in wp]
         uv = f["uv"]
+        if blocker:
+            if len(sp) == 4 and _is_parallelogram(sp):
+                _quad(buf, dep, sp, D, None, block=True)
+            else:
+                for i in range(1, len(sp) - 1):
+                    _tri(buf, dep, [sp[0], sp[i], sp[i + 1]], [D[0], D[i], D[i + 1]], None,
+                         block=True)
+            continue
 
         diff, spec = _shade(f["out"], phi, f["tone"])
         tex = None

@@ -6,6 +6,7 @@
 -- and the turning wheels are drawn by control.lua from the overlay animations.
 
 local sprites = require("prototypes.bogie_sprites")
+local gears = require("prototypes.gear_sprites")
 
 local function sprite(file, w, h, rows, shift, directions)
   return {
@@ -23,7 +24,7 @@ end
 
 -- One row per heading, one frame per spin phase inside the row.  An animation
 -- caps at 255 frames, so the headings are split over several sheets.
-local function overlay(name, frame, shift, count, phases)
+local function overlay(name, frame, shift, count, phases, scale)
   return {
     type = "animation",
     name = name,
@@ -32,7 +33,7 @@ local function overlay(name, frame, shift, count, phases)
     frame_count = count,
     width = frame[1],
     height = frame[2],
-    scale = 0.5,
+    scale = scale or 0.5,
     shift = shift,
   }
 end
@@ -49,6 +50,16 @@ for key, b in pairs(sprites.bogies) do
     animations[#animations + 1] = overlay("cn_wheels_" .. key .. "_spinslope_" .. h,
                                           w.slopeFrame, w.slopeShift,
                                           w.slopeSteps * w.phases, w.phases)
+  end
+end
+for name, g in pairs(gears) do
+  for f = 1, g.files do
+    animations[#animations + 1] = overlay("cn_gear_" .. name .. "_" .. f, g.frame, g.shift,
+                                          g.rows * g.phases, g.phases, 1)
+  end
+  for f = 1, g.slopeFiles do
+    animations[#animations + 1] = overlay("cn_gearsl_" .. name .. "_" .. f, g.slopeFrame,
+                                          g.slopeShift, g.slopeRows * g.phases, g.phases, 1)
   end
 end
 data:extend(animations)
