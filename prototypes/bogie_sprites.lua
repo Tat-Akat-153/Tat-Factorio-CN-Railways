@@ -22,11 +22,11 @@ return {
     cn_g70b = {type = "fluid-wagon", bogie = "b2_38_16", joint = 4.0000, conn = 3.0000},
   },
   bogies = {
-    t36_15 = {frame = {136, 112}, shift = {0.0703, -0.0970}, slopeFrame = {128, 120}, slopeRows = 20, slopeShift = {0.0961, -0.1061}, directions = 128},
-    b2_40_16 = {frame = {168, 160}, shift = {0.1652, -0.1140}, slopeFrame = {152, 160}, slopeRows = 20, slopeShift = {0.1907, -0.1479}, directions = 128},
-    b3_34_18 = {frame = {192, 160}, shift = {0.1652, -0.1140}, slopeFrame = {168, 160}, slopeRows = 20, slopeShift = {0.1083, -0.1639}, directions = 128},
-    b2_40_18 = {frame = {176, 160}, shift = {0.1652, -0.1140}, slopeFrame = {152, 160}, slopeRows = 20, slopeShift = {0.1876, -0.1499}, directions = 128},
-    b2_32_18 = {frame = {168, 160}, shift = {0.1652, -0.1140}, slopeFrame = {152, 160}, slopeRows = 20, slopeShift = {0.1961, -0.1459}, directions = 128},
-    b2_38_16 = {frame = {168, 160}, shift = {0.1652, -0.1140}, slopeFrame = {152, 160}, slopeRows = 20, slopeShift = {0.1907, -0.1469}, directions = 128},
+    t36_15 = {frame = {120, 112}, shift = {0.1406, -0.0970}, slopeFrame = {112, 120}, slopeRows = 20, slopeShift = {0.1537, -0.1124}, directions = 128, wheel = {dirs = 64, phases = 8, groups = 4, frame = {128, 96}, shift = {0.0000, -0.1688}, slopeSteps = 20, slopeFrame = {112, 104}, slopeShift = {0.0000, -0.1545}}},
+    b2_40_16 = {frame = {168, 160}, shift = {0.1652, -0.1140}, slopeFrame = {152, 160}, slopeRows = 20, slopeShift = {0.1907, -0.1479}, directions = 128, wheel = {dirs = 64, phases = 8, groups = 4, frame = {128, 96}, shift = {0.0000, -0.1800}, slopeSteps = 20, slopeFrame = {112, 104}, slopeShift = {0.0000, -0.1648}}},
+    b3_34_18 = {frame = {192, 160}, shift = {0.1652, -0.1140}, slopeFrame = {168, 160}, slopeRows = 20, slopeShift = {0.1083, -0.1639}, directions = 128, wheel = {dirs = 64, phases = 8, groups = 4, frame = {152, 112}, shift = {0.0000, -0.2025}, slopeSteps = 20, slopeFrame = {120, 112}, slopeShift = {0.0000, -0.1854}}},
+    b2_40_18 = {frame = {176, 160}, shift = {0.1652, -0.1140}, slopeFrame = {152, 160}, slopeRows = 20, slopeShift = {0.1876, -0.1499}, directions = 128, wheel = {dirs = 64, phases = 8, groups = 4, frame = {128, 104}, shift = {0.0000, -0.2025}, slopeSteps = 20, slopeFrame = {112, 104}, slopeShift = {0.0000, -0.1854}}},
+    b2_32_18 = {frame = {168, 160}, shift = {0.1652, -0.1140}, slopeFrame = {152, 160}, slopeRows = 20, slopeShift = {0.1961, -0.1459}, directions = 128, wheel = {dirs = 64, phases = 8, groups = 4, frame = {128, 96}, shift = {0.0000, -0.2025}, slopeSteps = 20, slopeFrame = {112, 104}, slopeShift = {0.0000, -0.1854}}},
+    b2_38_16 = {frame = {168, 160}, shift = {0.1652, -0.1140}, slopeFrame = {152, 160}, slopeRows = 20, slopeShift = {0.1907, -0.1469}, directions = 128, wheel = {dirs = 64, phases = 8, groups = 4, frame = {128, 96}, shift = {0.0000, -0.1800}, slopeSteps = 20, slopeFrame = {112, 104}, slopeShift = {0.0000, -0.1648}}},
   },
 }

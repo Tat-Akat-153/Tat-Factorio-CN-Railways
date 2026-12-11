@@ -1,9 +1,9 @@
--- Bogie sprites (`wheels`) for every cn_railway vehicle.
+-- Bogie sprites (`wheels`) for every cn_railway vehicle, plus the wheel
+-- overlay animations that control.lua drives.
 --
--- Rolling stock draws its `wheels` sprite at both joints, rotated with the rail
--- under the joint and pitched on ramps, so the bogies follow curves and slopes
--- instead of being baked into the body sheet.  Sheet sizes and the per-vehicle
--- joint geometry come from prototypes/bogie_sprites.lua (generated).
+-- The engine draws the `wheels` sprite at both joints and only ever picks a
+-- frame from the rail direction, so the sheet carries the bogie frame alone
+-- and the turning wheels are drawn by control.lua from the overlay animations.
 
 local sprites = require("prototypes.bogie_sprites")
 
@@ -20,6 +20,38 @@ local function sprite(file, w, h, rows, shift, directions)
     usage = "train",
   }
 end
+
+-- One row per heading, one frame per spin phase inside the row.  An animation
+-- caps at 255 frames, so the headings are split over several sheets.
+local function overlay(name, frame, shift, count, phases)
+  return {
+    type = "animation",
+    name = name,
+    filename = "__cn_railway__/graphics/" .. name .. ".png",
+    line_length = phases,
+    frame_count = count,
+    width = frame[1],
+    height = frame[2],
+    scale = 0.5,
+    shift = shift,
+  }
+end
+
+local animations = {}
+for key, b in pairs(sprites.bogies) do
+  local w = b.wheel
+  local group = w.dirs / w.groups
+  for g = 1, w.groups do
+    animations[#animations + 1] = overlay("cn_wheels_" .. key .. "_spin_" .. g, w.frame,
+                                          w.shift, group * w.phases, w.phases)
+  end
+  for h = 1, 4 do
+    animations[#animations + 1] = overlay("cn_wheels_" .. key .. "_spinslope_" .. h,
+                                          w.slopeFrame, w.slopeShift,
+                                          w.slopeSteps * w.phases, w.phases)
+  end
+end
+data:extend(animations)
 
 local attached = 0
 for name, v in pairs(sprites.vehicles) do

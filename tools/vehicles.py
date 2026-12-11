@@ -9,7 +9,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from gen_sprites import (Model, fit_frame, make_icon, render,  # noqa: E402
+from gen_sprites import (Model, fit_frame, frame_bounds, make_icon, render,  # noqa: E402
                          finish, louvres, window, band, text, tex, shade_tex, GFX, ROOT,
                          _font)
 
@@ -1133,11 +1133,18 @@ def build_sloped_mp(name, double, procs):
 BOGIE_DIRS = 128           # headings in a flat bogie sheet
 BOGIE_ROWS = 16
 BOGIE_SLOPE_ROWS = 20      # 4 headings x 40 pitch steps
-SPIN_PHASES = 8            # wheel phases per heading step, covering a quarter turn
+
+# The engine only ever picks a wheels frame from the rail direction, so the
+# turning wheels are drawn by control.lua from these overlays: one row per
+# heading, one frame per spin phase inside the row.
+WHEEL_DIRS = 64            # headings in the wheel overlay
+WHEEL_PHASES = 8           # spin phases per heading, covering a quarter turn
+WHEEL_GROUPS = 4           # overlay sheets per bogie; an animation caps at 255 frames
+WHEEL_SLOPE_STEPS = 20     # pitch steps in the sloped wheel overlay
 
 
 def bogie_sheet_info(key):
-    m = bogie_model(key)
+    m = bogie_model(key, wheels=False)
     fw, fh, ox, oy = fit_frame(m, BOGIE_DIRS, BOGIE_ROWS, 2 * math.pi)
     sfw, sfh, sox, soy = fit_frame(m, 0, BOGIE_SLOPE_ROWS, 2 * math.pi, sloped_frames(True))
     return {"frame": (fw, fh), "shift": (-ox / 64.0, -oy / 64.0),
@@ -1145,21 +1152,14 @@ def bogie_sheet_info(key):
 
 
 def _bogie_job(args):
-    """One bogie frame.
-
-    The engine picks the frame from the rail direction at the joint, so the
-    wheel phase follows the heading index: the spokes turn while the bogie
-    swings through a curve.  Sloped frames keep phase 0, which is what the flat
-    sheet shows at the four axis-aligned headings the sloped sheet uses.
-    """
+    """One frame of the bogie frame; the wheels are drawn by the overlay."""
     key, i, fw, fh, ox, oy, mode = args
     if mode == "flat":
-        spin = (i % SPIN_PHASES) * (math.pi / 2) / SPIN_PHASES
-        img = render(bogie_model(key, spin=spin), 2 * math.pi * i / BOGIE_DIRS,
+        img = render(bogie_model(key, wheels=False), 2 * math.pi * i / BOGIE_DIRS,
                      fw, fh, ox=ox, oy=oy)
     else:
         phi, pitch = sloped_frames(True)[i]
-        img = render(bogie_model(key), phi, fw, fh, ox=ox, oy=oy, pitch=pitch)
+        img = render(bogie_model(key, wheels=False), phi, fw, fh, ox=ox, oy=oy, pitch=pitch)
     return i, img.tobytes()
 
 
@@ -1184,6 +1184,72 @@ def build_bogie_sheets(key, procs):
     return flat, sloped, info
 
 
+def wheel_slope_frames():
+    """(phi, pitch) of the 4 x WHEEL_SLOPE_STEPS frames of the sloped wheel overlay."""
+    step = 40.0 * SLOPE_STEP / WHEEL_SLOPE_STEPS
+    return [(math.radians(h * 90.0),
+             math.radians((WHEEL_SLOPE_STEPS / 2.0 - 0.5 - k) * step))
+            for h in range(4) for k in range(WHEEL_SLOPE_STEPS)]
+
+
+def wheel_frame(model, frames):
+    """Frame size and ground origin that hold the wheel overlay frames."""
+    mn, mx = frame_bounds(model, 0, False, 2 * math.pi, frames)
+    fw = int(math.ceil((mx[0] - mn[0] + 2) / 8.0) * 8)
+    fh = int(math.ceil((mx[1] - mn[1] + 2) / 8.0) * 8)
+    return fw, fh, -(mn[0] + mx[0]) / 2.0, -(mn[1] + mx[1]) / 2.0
+
+
+def wheel_sheet_info(key):
+    m = bogie_model(key, wheels=True, frame=False)
+    flat = [(2 * math.pi * d / WHEEL_DIRS, 0.0) for d in range(WHEEL_DIRS)]
+    fw, fh, ox, oy = wheel_frame(m, flat)
+    sfw, sfh, sox, soy = wheel_frame(m, wheel_slope_frames())
+    return {"frame": (fw, fh), "shift": (-ox / 64.0, -oy / 64.0),
+            "slopeFrame": (sfw, sfh), "slopeShift": (-sox / 64.0, -soy / 64.0)}
+
+
+def _wheel_job(args):
+    """One wheel overlay frame: heading from the frame index, spin from the phase."""
+    key, i, fw, fh, ox, oy, mode = args
+    spin = (i % WHEEL_PHASES) * (math.pi / 2) / WHEEL_PHASES
+    m = bogie_model(key, wheels=True, frame=False, spin=spin)
+    if mode == "flat":
+        phi = 2 * math.pi * (i // WHEEL_PHASES) / WHEEL_DIRS
+        img = render(m, phi, fw, fh, ox=ox, oy=oy)
+    else:
+        phi, pitch = wheel_slope_frames()[i // WHEEL_PHASES]
+        img = render(m, phi, fw, fh, ox=ox, oy=oy, pitch=pitch)
+    return i, img.tobytes()
+
+
+def build_wheel_sheets(key, procs):
+    """Wheel overlay sheets: one row per heading, split into animation sized files."""
+    import multiprocessing as mp
+    info = wheel_sheet_info(key)
+    fw, fh = info["frame"]
+    sfw, sfh = info["slopeFrame"]
+    ox, oy = -info["shift"][0] * 64.0, -info["shift"][1] * 64.0
+    sox, soy = -info["slopeShift"][0] * 64.0, -info["slopeShift"][1] * 64.0
+    group = WHEEL_DIRS // WHEEL_GROUPS
+    flats = [Image.new("RGBA", (fw * WHEEL_PHASES, fh * group)) for _ in range(WHEEL_GROUPS)]
+    slopeds = [Image.new("RGBA", (sfw * WHEEL_PHASES, sfh * WHEEL_SLOPE_STEPS))
+               for _ in range(4)]
+    with mp.Pool(procs) as pool:
+        jobs = [(key, i, fw, fh, ox, oy, "flat") for i in range(WHEEL_DIRS * WHEEL_PHASES)]
+        for i, a in pool.imap_unordered(_wheel_job, jobs, chunksize=4):
+            g, row = divmod(i // WHEEL_PHASES, group)
+            flats[g].paste(Image.frombytes("RGBA", (fw, fh), a),
+                           ((i % WHEEL_PHASES) * fw, row * fh))
+        jobs = [(key, i, sfw, sfh, sox, soy, "sloped")
+                for i in range(4 * WHEEL_SLOPE_STEPS * WHEEL_PHASES)]
+        for i, a in pool.imap_unordered(_wheel_job, jobs, chunksize=4):
+            h, row = divmod(i // WHEEL_PHASES, WHEEL_SLOPE_STEPS)
+            slopeds[h].paste(Image.frombytes("RGBA", (sfw, sfh), a),
+                             ((i % WHEEL_PHASES) * sfw, row * sfh))
+    return flats, slopeds, info
+
+
 # joint / connection distance before the bogies became separate sprites; the
 # connection distance is adjusted so coupled vehicles keep their old spacing
 PREVIOUS_GEOMETRY = {"cn_df5": (2.0, 4.0), "cn_tender": (1.8, 3.6)}
@@ -1191,7 +1257,7 @@ DEFAULT_GEOMETRY = (4.0, 3.0)
 
 
 def write_bogie_lua():
-    """Write prototypes/bogie_sprites.lua: bogie sheets and vehicle geometry."""
+    """Write prototypes/bogie_sprites.lua: bogie sheets, wheel overlays, geometry."""
     vehicles, bogies = [], {}
     for name, kind, _double, builder in VEHICLES:
         m = builder()
@@ -1199,7 +1265,7 @@ def write_bogie_lua():
             continue
         key = m.bogie_key
         if key not in bogies:
-            bogies[key] = bogie_sheet_info(key)
+            bogies[key] = (bogie_sheet_info(key), wheel_sheet_info(key))
         joint = 2.0 * max(abs(p) for p in m.bogie_positions) / 64.0
         pj, pc = PREVIOUS_GEOMETRY.get(name, DEFAULT_GEOMETRY)
         conn = pc - (joint - pj) / 2.0
@@ -1209,13 +1275,20 @@ def write_bogie_lua():
     lines.extend(vehicles)
     lines.append("  },")
     lines.append("  bogies = {")
-    for key, b in bogies.items():
+    for key, (b, w) in bogies.items():
         lines.append('    %s = {frame = {%d, %d}, shift = {%.4f, %.4f}, '
                      'slopeFrame = {%d, %d}, slopeRows = %d, slopeShift = {%.4f, %.4f}, '
-                     'directions = %d},'
+                     'directions = %d, '
+                     'wheel = {dirs = %d, phases = %d, groups = %d, '
+                     'frame = {%d, %d}, shift = {%.4f, %.4f}, slopeSteps = %d, '
+                     'slopeFrame = {%d, %d}, slopeShift = {%.4f, %.4f}}},'
                      % (key, b["frame"][0], b["frame"][1], b["shift"][0], b["shift"][1],
                         b["slopeFrame"][0], b["slopeFrame"][1], BOGIE_SLOPE_ROWS,
-                        b["slopeShift"][0], b["slopeShift"][1], BOGIE_DIRS))
+                        b["slopeShift"][0], b["slopeShift"][1], BOGIE_DIRS,
+                        WHEEL_DIRS, WHEEL_PHASES, WHEEL_GROUPS,
+                        w["frame"][0], w["frame"][1], w["shift"][0], w["shift"][1],
+                        WHEEL_SLOPE_STEPS, w["slopeFrame"][0], w["slopeFrame"][1],
+                        w["slopeShift"][0], w["slopeShift"][1]))
     lines.append("  },")
     lines.append("}")
     path = os.path.join(ROOT, "prototypes", "bogie_sprites.lua")
@@ -1224,15 +1297,26 @@ def write_bogie_lua():
     print("wrote", path)
 
 
+def _save_stack(images, base):
+    for i, img in enumerate(images):
+        suffix = "" if len(images) == 1 else "_%d" % (i + 1)
+        img.save(os.path.join(GFX, base + suffix + ".png"))
+
+
 def save_bogies(key, procs):
-    """Render and write the flat and sloped sheets of one bogie."""
+    """Render and write the bogie frame sheets and the wheel overlay sheets."""
     flat, sloped, info = build_bogie_sheets(key, procs)
     flat.save(os.path.join(GFX, "cn_wheels_%s_sheet.png" % key))
     sloped.save(os.path.join(GFX, "cn_wheels_%s_sloped.png" % key))
-    print("wheels %-10s frame %dx%d shift %.3f %.3f | slope %dx%d shift %.3f %.3f" %
+    flats, slopeds, winfo = build_wheel_sheets(key, procs)
+    _save_stack(flats, "cn_wheels_%s_spin" % key)
+    _save_stack(slopeds, "cn_wheels_%s_spinslope" % key)
+    print("wheels %-10s frame %dx%d shift %.3f %.3f | slope %dx%d shift %.3f %.3f | "
+          "overlay %dx%d | slope overlay %dx%d" %
           (key, info["frame"][0], info["frame"][1], info["shift"][0], info["shift"][1],
            info["slopeFrame"][0], info["slopeFrame"][1], info["slopeShift"][0],
-           info["slopeShift"][1]), flush=True)
+           info["slopeShift"][1], winfo["frame"][0], winfo["frame"][1],
+           winfo["slopeFrame"][0], winfo["slopeFrame"][1]), flush=True)
 
 
 
