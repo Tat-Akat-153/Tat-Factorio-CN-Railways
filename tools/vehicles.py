@@ -1418,6 +1418,16 @@ def build_gear_sheets(name, procs):
     return flats, slopeds, info
 
 
+def save_sheet(img, path):
+    """Save a sprite sheet as an 8-bit palette PNG.
+
+    The sheets are rendered at full colour but only use a few hundred shades;
+    quantising them keeps the mod under the upload limit (it cuts them to about
+    a sixth) without a visible difference at game resolution.
+    """
+    img.quantize(colors=256, method=Image.FASTOCTREE).save(path, optimize=True)
+
+
 def _save_stack(images, base):
     for i, img in enumerate(images):
         suffix = "" if len(images) == 1 else "_%d" % (i + 1)
@@ -1427,8 +1437,8 @@ def _save_stack(images, base):
 def save_bogies(key, procs):
     """Render and write the bogie frame sheets and the wheel overlay sheets."""
     flat, sloped, info = build_bogie_sheets(key, procs)
-    flat.save(os.path.join(GFX, "cn_wheels_%s_sheet.png" % key))
-    sloped.save(os.path.join(GFX, "cn_wheels_%s_sloped.png" % key))
+    save_sheet(flat, os.path.join(GFX, "cn_wheels_%s_sheet.png" % key))
+    save_sheet(sloped, os.path.join(GFX, "cn_wheels_%s_sloped.png" % key))
     flats, slopeds, winfo = build_wheel_sheets(key, procs)
     _save_stack(flats, "cn_wheels_%s_spin" % key)
     _save_stack(slopeds, "cn_wheels_%s_spinslope" % key)
@@ -1549,14 +1559,15 @@ def main(argv):
         if m.bogie is not None and m.bogie_key not in bogie_keys:
             bogie_keys.append(m.bogie_key)
         main_img, sh_img, size, frame, shift = build_sheets_mp(name, double, procs)
-        main_img.save(os.path.join(GFX, name + "_sheet.png"))
-        sh_img.save(os.path.join(GFX, name + "_sheet_shadow.png"))
+        save_sheet(main_img, os.path.join(GFX, name + "_sheet.png"))
+        save_sheet(sh_img, os.path.join(GFX, name + "_sheet_shadow.png"))
         make_icon(full_model(m)).save(os.path.join(GFX, "icons", name + "_icon.png"))
         s_mains, s_shads, s_frame, s_shift, s_files, s_rows = build_sloped_mp(name, double, procs)
         for i, img in enumerate(s_mains):
             suffix = "" if s_files == 1 else "_%d" % (i + 1)
-            img.save(os.path.join(GFX, name + "_sloped" + suffix + ".png"))
-            s_shads[i].save(os.path.join(GFX, name + "_sloped" + suffix + "_shadow.png"))
+            save_sheet(img, os.path.join(GFX, name + "_sloped" + suffix + ".png"))
+            save_sheet(s_shads[i],
+                       os.path.join(GFX, name + "_sloped" + suffix + "_shadow.png"))
         print("%-10s %-12s frame %dx%d sheet %dx%d shift %.3f %.3f | slope %dx%d x%d shift %.3f %.3f"
               % (name, kind, frame[0], frame[1], size[0], size[1], shift[0], shift[1],
                  s_frame[0], s_frame[1], s_files, s_shift[0], s_shift[1]),
