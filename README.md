@@ -42,4 +42,4 @@ python tools/vehicles.py --bogies   # 只重画转向架和车轮覆盖层
 
 ## 许可
 
-MIT，见 [LICENSE](LICENSE)。
+CC BY-NC-SA 4.0，见 [LICENSE](LICENSE)。
